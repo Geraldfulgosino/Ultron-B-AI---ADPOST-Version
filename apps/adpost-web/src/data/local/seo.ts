@@ -153,6 +153,23 @@ export function localIntegrations(scope: Scope): IntegrationsApi {
             return scope.rows('integrations', brandId, { clientKey: byClientId }).map(withSite);
         },
 
+        live: false,
+
+        async startGoogle(brandId) {
+            scope.require(brandId, 'admin');
+            throw new NotAvailableError('Google sign-in', 'in local mode: it needs Supabase and the integration-google Edge Function');
+        },
+
+        async googleProperties(brandId) {
+            scope.require(brandId, 'admin');
+            throw new NotAvailableError('Choosing a Google property', 'in local mode');
+        },
+
+        async selectGoogleProperty(brandId) {
+            scope.require(brandId, 'admin');
+            throw new NotAvailableError('Choosing a Google property', 'in local mode');
+        },
+
         async completeGoogleAuthorization() {
             throw new NotAvailableError('Google sign-in', 'in local mode: it needs Supabase and the integration-google Edge Function');
         },

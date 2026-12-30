@@ -49,7 +49,7 @@ describe('Google OAuth callback page', () => {
     });
 
     it('forwards state, code and error once, then continues at the website without the code in the URL', async () => {
-        const { router, calls } = await withCallback(async () => ({ websiteId: 'web_1', provider: 'google_analytics', returnPath: '/a/adpost/c/pod/websites/web_1' }));
+        const { router, calls } = await withCallback(async () => ({ websiteId: 'web_1', provider: 'google_analytics', next: 'select_property', returnPath: '/a/adpost/c/pod/websites/web_1' }));
         await waitFor(() => expect(router.state.location.pathname).toBe('/a/adpost/c/pod/websites/web_1'));
         expect(router.state.location.search).toBe('?connected=google_analytics');
         expect(calls).toEqual([{ state: 'a1b2c3', code: '4/one-time-code', error: null }]);

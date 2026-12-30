@@ -11,7 +11,7 @@
  */
 import type * as T from '@/domain/types';
 import type {
-    AgencyView, AgenciesApi, BrandAccess, BrandApi, ChatApi, ClientCard, ClientsApi, ConversationSummary, IntegrationsApi, InvitationsApi, MembersApi,
+    AgencyView, AgenciesApi, BrandAccess, BrandApi, ChatApi, ClientCard, ClientsApi, ConversationSummary, GooglePropertyOption, IntegrationsApi, InvitationsApi, MembersApi,
     MemberView, UserMembershipView, UsersApi, UserView, WebsitesApi, WorkApi, WorkspaceApi, AgentsApi,
 } from '@/data/contracts';
 import { effectiveRole, isAgencyAdminRole, ROLE_LABELS, type AccessFacts, type Capability } from '@/data/access';
@@ -33,7 +33,11 @@ export interface ServerActions {
     /** integration-sync / integration-google, for the Integrations page. */
     disconnectIntegration?(websiteId: string, provider: IntegrationConnection['provider']): Promise<void>;
     /** integration-google `callback`: state, PKCE and user checks happen server-side. */
-    completeGoogle?(query: { state: string | null; code: string | null; error: string | null }): Promise<{ websiteId: string; provider: 'google_analytics' | 'google_search_console' }>;
+    completeGoogle?(query: { state: string | null; code: string | null; error: string | null }): Promise<{ websiteId: string; provider: T.IntegrationProvider; next: 'connected' | 'select_property' }>;
+    startGoogle?(websiteId: string, provider: T.IntegrationProvider): Promise<{ authorizationUrl: string }>;
+    googleProperties?(websiteId: string, provider: T.IntegrationProvider): Promise<GooglePropertyOption[]>;
+    selectGoogleProperty?(websiteId: string, provider: T.IntegrationProvider, propertyId: string): Promise<void>;
+    syncGoogle?(websiteId: string, provider: T.IntegrationProvider): Promise<void>;
 }
 
 export interface ApiContext {
@@ -478,30 +482,65 @@ export function supabaseApi(ctx: ApiContext): BrandApi {
         accept: (token) => repos.memberships.acceptInvitation(token),
     };
 
+    const googleUnavailable = () => new NotAvailableError('Google integrations (integration-google Edge Function)');
+    /** The website must belong to the client the caller administers; the server checks again. */
+    async function ownWebsite(brandId: T.ID, websiteId: T.ID) {
+        await require(brandId, 'admin');
+        if ((await repos.websites.byId(websiteId)).brandId !== brandId) throw new AccessDeniedError();
+    }
+    async function ownIntegration(brandId: T.ID, id: T.ID) {
+        const row = (await repos.integrations.listByClient(brandId)).find((i) => i.id === id);
+        if (!row) throw new AccessDeniedError();
+        return row;
+    }
+
     const integrations: IntegrationsApi = {
+        live: true,
         async list(brandId) {
-            await require(brandId, 'read');
+            const { can } = await require(brandId, 'read');
             const [rows, sites] = await Promise.all([repos.integrations.listByClient(brandId), repos.websites.listByClient(brandId, { includeArchived: true })]);
             const siteName = new Map(sites.map((w) => [w.id, w.name]));
-            // Only the legacy contract fields: never `credentialConfigured`, configs or secrets.
+            // Contract fields only: never `credentialConfigured`, configs or secrets. The agency's Google account is not shown to Client Users.
             return rows.map((i) => ({
                 id: i.id, brandId: i.brandId, clientId: i.clientId, websiteId: i.websiteId, provider: i.provider as T.IntegrationProvider, status: legacyStatus(i.status),
-                externalAccountName: i.externalAccountName, externalPropertyName: i.externalPropertyName, lastSyncedAt: i.lastSyncedAt, lastErrorMessage: i.lastErrorMessage,
+                externalAccountName: can.write ? i.externalAccountName : null, externalPropertyName: i.externalPropertyName, lastSyncedAt: i.lastSyncedAt, lastErrorMessage: i.lastErrorMessage,
                 createdAt: i.createdAt, websiteName: siteName.get(i.websiteId) ?? '',
+                connection: {
+                    status: i.status, accountName: can.write ? i.externalAccountName : null, propertyId: i.externalPropertyId, propertyName: i.externalPropertyName, enabled: i.enabled,
+                    lastSuccessAt: i.lastSuccessAt, lastFailureAt: i.lastFailureAt, lastError: i.lastErrorMessage, errorCategory: i.errorCategory, nextSyncAt: i.nextSyncAt,
+                },
             }));
         },
         async connect(brandId) {
             await require(brandId, 'admin');
-            throw new NotAvailableError('Connecting an integration from this page (use the website’s Integrations panel: Google sign-in runs server-side)');
+            throw new NotAvailableError('Creating a connection without Google sign-in');
         },
-        async sync(brandId) {
+        async startGoogle(brandId, websiteId, provider) {
+            await ownWebsite(brandId, websiteId);
+            if (!server.startGoogle) throw googleUnavailable();
+            return server.startGoogle(websiteId, provider);
+        },
+        async googleProperties(brandId, websiteId, provider) {
+            await ownWebsite(brandId, websiteId);
+            if (!server.googleProperties) throw googleUnavailable();
+            return server.googleProperties(websiteId, provider);
+        },
+        async selectGoogleProperty(brandId, websiteId, provider, propertyId) {
+            await ownWebsite(brandId, websiteId);
+            if (!server.selectGoogleProperty) throw googleUnavailable();
+            await server.selectGoogleProperty(websiteId, provider, propertyId);
+        },
+        async sync(brandId, id) {
             await require(brandId, 'write');
-            throw new NotAvailableError('Manual sync (integration-sync Edge Function)');
+            const row = await ownIntegration(brandId, id);
+            if (row.provider !== 'google_analytics' && row.provider !== 'google_search_console') throw new NotAvailableError('Syncing this integration from the app');
+            if (!server.syncGoogle) throw googleUnavailable();
+            await server.syncGoogle(row.websiteId, row.provider);
+            return (await integrations.list(brandId)).find((i) => i.id === id)!;
         },
         async disconnect(brandId, id) {
             await require(brandId, 'admin');
-            const row = (await repos.integrations.listByClient(brandId)).find((i) => i.id === id);
-            if (!row) throw new AccessDeniedError();
+            const row = await ownIntegration(brandId, id);
             if (!server.disconnectIntegration) throw new NotAvailableError('Disconnecting (integration-sync Edge Function)');
             await server.disconnectIntegration(row.websiteId, row.provider);
             const after = (await repos.integrations.listByClient(brandId)).find((i) => i.id === id) ?? row;
@@ -509,6 +548,8 @@ export function supabaseApi(ctx: ApiContext): BrandApi {
         },
         async remove(brandId, id) {
             await require(brandId, 'admin');
+            // Deleting the row would drop the credentials without telling Google.
+            if ((await ownIntegration(brandId, id)).credentialConfigured) throw new ValidationError({ status: 'Disconnect the integration before removing it.' });
             const { count, error } = await db.delete('integrations', [eq('brand_id', brandId), eq('id', id)]);
             if (error) fail(error);
             if (count !== 1) throw new AccessDeniedError();
@@ -519,7 +560,7 @@ export function supabaseApi(ctx: ApiContext): BrandApi {
             // The website must be one this user can see; its client gives the return URL.
             const site = await repos.websites.byId(r.websiteId);
             const brand = await repos.clients.byId(site.brandId);
-            return { websiteId: site.id, provider: r.provider, returnPath: `${clientBase(brand)}/websites/${site.id}` };
+            return { websiteId: site.id, provider: r.provider, next: r.next, returnPath: `${clientBase(brand)}/integrations` };
         },
     };
 

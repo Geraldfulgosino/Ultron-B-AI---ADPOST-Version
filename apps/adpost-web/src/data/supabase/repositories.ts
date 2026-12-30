@@ -144,25 +144,26 @@ export interface IntegrationConnection extends Omit<T.Integration, 'provider' | 
     errorCategory: IntegrationErrorCategory | null;
     enabled: boolean;
     syncIntervalMinutes: number;
+    nextSyncAt: T.ISODate | null;
     updatedAt: T.ISODate;
 }
 const INTEGRATION_COLS = [
     'id', 'brand_id', 'client_id', 'website_id', 'provider', 'status', 'label', 'auth_method', 'credential_configured', 'external_account_name',
     'external_property_id', 'external_property_name', 'last_synced_at', 'last_success_at', 'last_failure_at', 'last_error_message', 'error_category',
-    'enabled', 'sync_interval_minutes', 'created_at', 'updated_at',
+    'enabled', 'sync_interval_minutes', 'next_sync_at', 'created_at', 'updated_at',
 ] as const;
 interface IntegrationRow {
     id: string; brand_id: string; client_id: string | null; website_id: string; provider: ConnectionProvider; status: ConnectionStatus; label: string;
     auth_method: IntegrationConnection['authMethod']; credential_configured: boolean; external_account_name: string | null; external_property_id: string | null;
     external_property_name: string | null; last_synced_at: string | null; last_success_at: string | null; last_failure_at: string | null;
-    last_error_message: string | null; error_category: IntegrationErrorCategory | null; enabled: boolean; sync_interval_minutes: number; created_at: string; updated_at: string;
+    last_error_message: string | null; error_category: IntegrationErrorCategory | null; enabled: boolean; sync_interval_minutes: number; next_sync_at: string | null; created_at: string; updated_at: string;
 }
 const toConnection = (r: IntegrationRow): IntegrationConnection => ({
     id: r.id, brandId: r.brand_id, clientId: r.client_id, websiteId: r.website_id, provider: r.provider, status: r.status, label: r.label, authMethod: r.auth_method,
     credentialConfigured: r.credential_configured, externalAccountName: r.external_account_name, externalPropertyId: r.external_property_id,
     externalPropertyName: r.external_property_name, lastSyncedAt: isoOrNull(r.last_synced_at), lastSuccessAt: isoOrNull(r.last_success_at),
     lastFailureAt: isoOrNull(r.last_failure_at), lastErrorMessage: r.last_error_message, errorCategory: r.error_category, enabled: r.enabled,
-    syncIntervalMinutes: r.sync_interval_minutes, createdAt: iso(r.created_at), updatedAt: iso(r.updated_at),
+    syncIntervalMinutes: r.sync_interval_minutes, nextSyncAt: isoOrNull(r.next_sync_at), createdAt: iso(r.created_at), updatedAt: iso(r.updated_at),
 });
 
 const CONVERSATION_COLS = ['id', 'brand_id', 'kind', 'title', 'agent_instance_ids', 'team_key', 'website_id', 'visibility', 'created_by', 'archived', 'summary', 'created_at', 'updated_at'] as const;

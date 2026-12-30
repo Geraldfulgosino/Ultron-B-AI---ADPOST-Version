@@ -1,8 +1,10 @@
+import { useLocation } from 'react-router';
 import { Page } from '@/layouts/AppShell';
 import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, ErrorState, LoadingState, SimulatedBadge } from '@/components/ui';
-import { useAction, useBrand, useQuery } from '@/app/backend';
+import { useAction, useBackend, useBrand, useQuery } from '@/app/backend';
 import type { IntegrationProvider, Website } from '@/domain/types';
 import { formatDateTime } from '@/lib/utils';
+import { GoogleConnectionPanel } from './GoogleConnectionPanel';
 import { INTEGRATION_STATUS, PROVIDER_LABELS } from '@/pages/seo/labels';
 
 const GOOGLE: IntegrationProvider[] = ['google_analytics', 'google_search_console'];
@@ -24,6 +26,9 @@ const SERVER_ONLY: Array<{ key: 'wordpress' | 'site_crawler'; label: string; det
 
 export function IntegrationsPage() {
     const { brand, can } = useBrand();
+    const { backend } = useBackend();
+    const { live } = backend.api().integrations;
+    const notice = (useLocation().state as { notice?: string } | null)?.notice;
     const websites = useQuery((api) => api.websites.list(brand.id), [brand.id]);
     const integrations = useQuery((api) => api.integrations.list(brand.id), [brand.id]);
     const connect = useAction((api, websiteId: string, provider: IntegrationProvider) => api.integrations.connect(brand.id, websiteId, provider));
@@ -34,10 +39,15 @@ export function IntegrationsPage() {
 
     return (
         <Page title="Integrations" description="WordPress, GA4, Search Console and technical SEO per website">
+            {live ? (
+                <Alert tone="info">Live, read-only connections. Each website uses its own Google property; Google data is never changed.</Alert>
+            ) : (
             <Alert tone="info">
                 Local mock mode: no request is sent to WordPress, Google or any website. Statuses below are sample records, and "Sync (simulated)" only updates a local
                 timestamp. Live connections, syncs and crawls run on the server in staging mode.
             </Alert>
+            )}
+            {live && notice ? <Alert tone="success">{notice}</Alert> : null}
             {error ? <ErrorState error={error} /> : null}
             {websites.loading || integrations.loading ? (
                 <LoadingState />
@@ -70,11 +80,12 @@ export function IntegrationsPage() {
                                             <p className="text-sm font-medium text-fg">{c.label}</p>
                                             <p className="text-xs text-fg-muted">{c.detail(w)}</p>
                                         </div>
-                                        <Badge variant="gray">{w.isDemo ? 'Disabled (demo)' : 'Not connected · staging mode only'}</Badge>
+                                        <Badge variant="gray">{w.isDemo ? 'Disabled (demo)' : live ? 'Not available in the app yet' : 'Not connected · staging mode only'}</Badge>
                                     </div>
                                 ))}
                                 {GOOGLE.map((p) => {
                                     const i = integrations.data!.find((x) => x.websiteId === w.id && x.provider === p);
+                                    if (live && !w.isDemo) return <GoogleConnectionPanel key={p} website={w} provider={p} integration={i} onChange={integrations.reload} />;
                                     const status = i ? INTEGRATION_STATUS[i.status] : null;
                                     return (
                                         <div key={p} className="flex flex-wrap items-center justify-between gap-2 py-3">

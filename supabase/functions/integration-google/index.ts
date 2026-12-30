@@ -13,7 +13,7 @@
  * GOOGLE_OAUTH_REDIRECT_URI (= <app origin>/oauth/google/callback, registered in Google Cloud),
  * INTEGRATION_ENCRYPTION_KEY.
  *
- * STATUS: implemented; NOT deployed. Needs migrations 0006–0010 on staging, a Google Cloud OAuth
+ * STATUS: implemented; NOT deployed. Needs migrations 0006–0013 on staging, a Google Cloud OAuth
  * client (owner), and owner approval. No Google request has been made.
  */
 // @ts-nocheck: Deno runtime file; type-checked by `supabase functions deploy`.
@@ -23,7 +23,7 @@ import { importKey } from '../_shared/integrations/secrets.ts';
 import { supabaseRepository } from '../_shared/integrations/supabaseRepo.ts';
 import { completeGoogleAuthorization, listGoogleProperties, selectGoogleProperty, startGoogleAuthorization, syncGoogleAnalytics, syncSearchConsole } from '../_shared/integrations/googleSync.ts';
 
-const HTTP_STATUS = { not_found: 404, permission_denied: 403, auth_failed: 400, credentials_expired: 409, rate_limited: 429, limit_exceeded: 429, site_mismatch: 409, not_configured: 409, invalid_response: 400 };
+const HTTP_STATUS = { not_found: 404, permission_denied: 403, auth_failed: 400, credentials_expired: 409, rate_limited: 429, limit_exceeded: 429, site_mismatch: 409, not_configured: 409, network: 504, invalid_response: 400 };
 const PRESETS = ['last_7_days', 'last_28_days', 'last_30_days', 'last_90_days', 'custom'];
 
 Deno.serve(async (req) => {

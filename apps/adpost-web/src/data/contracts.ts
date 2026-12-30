@@ -326,11 +326,27 @@ export interface AnalyticsApi {
     seoOverview(brandId: T.ID, filters: { from: string; to: string; websiteId?: string | null }): Promise<SeoOverview>;
 }
 
+export interface GooglePropertyOption {
+    id: string;
+    name: string;
+    account: string;
+    /** Search Console: whether the property covers the website's URL. GA4 properties carry no URL (null). */
+    coversWebsite: boolean | null;
+}
+
 export interface IntegrationsApi {
+    /** True when connections are real (server-side). False in local mode, where everything is simulated. */
+    live: boolean;
     list(brandId: T.ID): Promise<Array<T.Integration & { websiteName: string }>>;
     /** Local: creates a `pending` record. Real OAuth runs server-side (Phase 17). */
     connect(brandId: T.ID, websiteId: T.ID, provider: T.IntegrationProvider): Promise<T.Integration>;
-    /** Local: simulated sync (no network). */
+    /** Live: Google's consent URL for one website. The app leaves for it; Google returns to the callback route. */
+    startGoogle(brandId: T.ID, websiteId: T.ID, provider: T.IntegrationProvider): Promise<{ authorizationUrl: string }>;
+    /** Live: properties the connected Google account can read. */
+    googleProperties(brandId: T.ID, websiteId: T.ID, provider: T.IntegrationProvider): Promise<GooglePropertyOption[]>;
+    /** Live: verified with Google before the connection counts as connected. One property per website. */
+    selectGoogleProperty(brandId: T.ID, websiteId: T.ID, provider: T.IntegrationProvider, propertyId: string): Promise<void>;
+    /** Local: simulated sync (no network). Live: reads from Google on the server. */
     sync(brandId: T.ID, id: T.ID): Promise<T.Integration>;
     disconnect(brandId: T.ID, id: T.ID): Promise<T.Integration>;
     /** Remove a disconnected/pending record. */
@@ -338,9 +354,9 @@ export interface IntegrationsApi {
     /**
      * Finishes a Google sign-in started from a website's Integrations panel (live mode). The
      * server checks the one-time state, the PKCE verifier and that the same user started it;
-     * the browser only forwards the query. Returns where to continue (choose a property).
+     * the browser only forwards the query. Returns where to continue and whether a property must be chosen.
      */
-    completeGoogleAuthorization(query: { state: string | null; code: string | null; error: string | null }): Promise<{ websiteId: T.ID; provider: 'google_analytics' | 'google_search_console'; returnPath: string }>;
+    completeGoogleAuthorization(query: { state: string | null; code: string | null; error: string | null }): Promise<{ websiteId: T.ID; provider: T.IntegrationProvider; next: 'connected' | 'select_property'; returnPath: string }>;
 }
 
 export interface InsightFilters {

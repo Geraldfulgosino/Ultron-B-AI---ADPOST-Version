@@ -26,9 +26,9 @@ describe('Google OAuth (authorization code + PKCE)', () => {
         expect(req.stateHash).toBe(await sha256Hex(req.state));
         const u = new URL(buildAuthorizationUrl(CFG, 'google_analytics', req.state, req.challenge));
         expect(u.origin).toBe('https://accounts.google.com');
-        expect(Object.fromEntries(u.searchParams)).toMatchObject({ scope: 'https://www.googleapis.com/auth/analytics.readonly', access_type: 'offline', code_challenge_method: 'S256', state: req.state, response_type: 'code' });
+        expect(Object.fromEntries(u.searchParams)).toMatchObject({ scope: 'https://www.googleapis.com/auth/analytics.readonly openid email', access_type: 'offline', code_challenge_method: 'S256', state: req.state, response_type: 'code' });
         expect(u.toString()).not.toContain(CFG.clientSecret);
-        expect(new URL(buildAuthorizationUrl(CFG, 'google_search_console', req.state, req.challenge)).searchParams.get('scope')).toBe('https://www.googleapis.com/auth/webmasters.readonly');
+        expect(new URL(buildAuthorizationUrl(CFG, 'google_search_console', req.state, req.challenge)).searchParams.get('scope')).toBe('https://www.googleapis.com/auth/webmasters.readonly openid email');
     });
 
     it('validates the callback: state, single use, expiry, same user', async () => {
@@ -118,7 +118,7 @@ describe('GA4', () => {
     });
 
     it('summaries recompute ratios instead of summing them', () => {
-        const day = (d: string, s: number, e: number) => ({ date: d, dimension: 'total' as const, dimensionValue: '', activeUsers: 1, totalUsers: 1, sessions: s, engagedSessions: e, engagementRate: e / s, screenPageViews: 1, eventCount: 1, keyEvents: null });
+        const day = (d: string, s: number, e: number) => ({ date: d, dimension: 'total' as const, dimensionValue: '', activeUsers: 1, totalUsers: 1, sessions: s, engagedSessions: e, engagementRate: e / s, screenPageViews: 1, eventCount: 1, keyEvents: null, userEngagementSeconds: null });
         expect(summarizeGa4([day('2026-11-01', 10, 5), day('2026-11-02', 30, 6)])).toMatchObject({ sessions: 40, engagedSessions: 11, engagementRate: 11 / 40, keyEvents: null });
     });
 });

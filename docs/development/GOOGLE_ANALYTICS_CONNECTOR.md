@@ -17,7 +17,7 @@
 3. **Property:** the server lists the properties the Google account can access (Analytics Admin API `accountSummaries`).
    - The chosen property is verified to be in that list. It is never guessed.
    - Only after that is the status `connected`, with `verified_at` set.
-4. **Disconnect** revokes the grant at Google (best effort) and deletes the stored ciphertext.
+4. **Disconnect** revokes the grant at Google (best effort, and only if no other connection uses the same Google account) and deletes the stored ciphertext.
 
 ## Data
 **Data API `runReport`.** One report per dimension, with `date` always included. Dimensions:
@@ -33,6 +33,9 @@
 - `sessions`, `engagedSessions`, `engagementRate`
 - `screenPageViews`, `eventCount`
 - `keyEvents` (the current name; `conversions` is not used)
+- `userEngagementDuration` (average engagement time = this ÷ active users)
+
+Period totals for the current and previous range come from a separate report without dimensions (`ga4_period_totals`), because unique users cannot be added up.
 
 **Behaviour:**
 - Results are paginated (limit 10,000 with offset), and metrics are mapped by header name.

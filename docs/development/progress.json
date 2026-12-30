@@ -96,7 +96,7 @@
     "adpostWeb": "763 passed + 1 opt-in skipped (72 files); tsc 0 errors; build ok; 0 vulns (laptop, Node 26.13.1, 2026-11-20)",
     "legacyBuild": "pass",
     "laravelPhpunit": "not run (B-001)",
-    "sql": "12 migrations apply on PGlite; 0001-0005 applied to staging; 0006-0012 local only",
+    "sql": "13 migrations apply on PGlite; 0001-0005 applied to staging; 0006-0013 local only",
     "browserQa": "headless Edge 2026-11-02: role nav, brand switch, chat/team chat, forms, mobile drawer, axe WCAG 2.1 AA 0 violations (both themes)"
   },
   "supabase": {
@@ -242,5 +242,12 @@
       "cf5ef8e",
       "5e5edff"
     ]
+  },
+  "googleProductionReadiness": {
+    "scope": "local only; no Google request, migration or deployment",
+    "doc": "docs/development/GOOGLE_PRODUCTION_READINESS.md",
+    "migration": "0013 google reliability (local)",
+    "tests": "853 passed + 1 opt-in skipped (80 files); tsc 0; build ok; npm audit 3 findings",
+    "commit": "see GITHUB_SYNC_LOG.md"
   }
 }

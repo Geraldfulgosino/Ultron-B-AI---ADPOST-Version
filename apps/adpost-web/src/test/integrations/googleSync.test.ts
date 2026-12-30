@@ -5,7 +5,7 @@ import type { IntegrationPermissions, IntegrationRow } from '../../../../../supa
 import { IntegrationError, type WebsiteRef } from '../../../../../supabase/functions/_shared/integrations/types.ts';
 
 const SITE: WebsiteRef = { id: 'web-1', brandId: 'brand-1', clientId: null, websiteUrl: 'https://lugenixdigitalservices.com/', isDemo: false };
-const OAUTH = { clientId: 'cid', clientSecret: 'server-secret', redirectUri: 'https://ppwkxlwxzutigepaizob.supabase.co/functions/v1/integration-oauth' };
+const OAUTH = { clientId: 'cid', clientSecret: 'server-secret', redirectUri: 'https://app.example.com/oauth/google/callback' };
 const NOW = new Date('2026-11-13T18:00:00Z');
 
 function repo(perms: IntegrationPermissions = { can_view: true, can_sync: true, can_manage: true }) {
@@ -46,7 +46,10 @@ function repo(perms: IntegrationPermissions = { can_view: true, can_sync: true, 
         decrypt: async (_scope, blob) => JSON.parse(blob.slice(4)),
         upsertGa4Rows: async (_i, _w, p, rows) => { for (const x of rows) ga4.set(`${p}|${x.date}|${x.dimension}|${x.dimensionValue}`, x); return rows.length; },
         upsertGscRows: async (_i, _w, s, rows) => { for (const x of rows) gsc.set(`${s}|${x.date}|${x.dimension}|${x.dimensionValue}`, x); return rows.length; },
-        integrationConfig: async (id) => { const i = integrations.find((x) => x.id === id)!; return { externalPropertyId: i.externalPropertyId, config: i.config }; },
+        integrationConfig: async (id) => { const i = integrations.find((x) => x.id === id)!; return { externalPropertyId: i.externalPropertyId, config: i.config, accountName: null, syncIntervalMinutes: 1440 }; },
+        upsertGa4PeriodTotals: async () => {},
+        readAccessToken: async () => null, claimRefresh: async () => 'lease', endRefresh: async () => true, // the real ones: googleLive.db.test.ts
+        otherConnectionsOfAccount: async () => 0, claimDueGoogleSync: async () => null,
         propertyAssignments: async (provider, propertyId, except) => [
             ...integrations.filter((i) => i.id !== except && i.provider === provider && i.externalPropertyId === propertyId).map((i) => ({ websiteId: i.websiteId, brandId: SITE.brandId })),
             ...elsewhere.filter((e) => e.provider === provider && e.propertyId === propertyId).map(({ websiteId, brandId }) => ({ websiteId, brandId })),
@@ -70,7 +73,7 @@ function google() {
         if (u.pathname.endsWith('/accountSummaries')) return json({ accountSummaries: [{ account: 'accounts/1', displayName: 'Lugenix', propertySummaries: [{ property: 'properties/111', displayName: 'Lugenix site' }] }] });
         if (u.pathname.endsWith(':runReport')) {
             const b = JSON.parse(String(init.body));
-            const dim = b.dimensions[1]?.name;
+            const dim = b.dimensions?.[1]?.name;
             return json({ metricHeaders: b.metrics, rows: [{ dimensionValues: [{ value: '20261110' }, ...(dim ? [{ value: 'x' }] : [])], metricValues: b.metrics.map(() => ({ value: '3' })) }], rowCount: 1, metadata: { timeZone: 'America/New_York' } });
         }
         if (u.pathname === '/webmasters/v3/sites') return json({ siteEntry: [{ siteUrl: 'sc-domain:lugenixdigitalservices.com', permissionLevel: 'siteOwner' }, { siteUrl: 'https://other.com/', permissionLevel: 'siteOwner' }] });

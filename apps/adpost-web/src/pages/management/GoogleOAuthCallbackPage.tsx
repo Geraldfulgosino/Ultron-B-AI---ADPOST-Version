@@ -22,7 +22,7 @@ export function GoogleOAuthCallbackPage() {
         started.current = true;
         const query = { state: params.get('state'), code: params.get('code'), error: params.get('error') };
         backend.api().integrations.completeGoogleAuthorization(query).then(
-            (r) => navigate(`${r.returnPath}?connected=${r.provider}`, { replace: true, state: { notice: `${PROVIDER_LABEL[r.provider]} is authorized. Choose the property for this website.` } }),
+            (r) => navigate(`${r.returnPath}?connected=${r.provider}`, { replace: true, state: { notice: `${PROVIDER_LABEL[r.provider]} is ${r.next === 'connected' ? 'connected again' : 'authorized. Choose the property for this website'}.` } }),
             (e: unknown) => {
                 setError(e);
                 // Drop the code and state from the address bar even when it failed.

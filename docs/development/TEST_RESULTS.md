@@ -149,3 +149,9 @@
   - WordPress audit assertions;
   - live callback ownership in `supabaseApi.db.test.ts` (+1).
 - **Level:** fake Google APIs, PGlite, stub clients. No OAuth was started, no Google API was called, nothing was deployed.
+
+## 2026-12-30: Google GA4/GSC production readiness (desktop, Node 24.19.0)
+- `tsc --noEmit`: 0 errors. Full suite, run as two shards: **853 passed + 1 opt-in skipped** (80 files). `npm run build`: ok. Bundle security test 3/3 on the new build.
+- `npm audit`: **3 findings** from advisories published since the last run (vite critical, react-router high, parse5 high). Not changed here; needs a separate dependency update.
+- New tests: `googleReliability.test.ts` (19), `googleLive.db.test.ts` (25, real repository, encryption, migrations and RLS on PGlite), `edgeEntrypoints.test.ts` (4), `googleConnections.test.tsx` (7), `integrationHealth.test.ts` (3), `supabaseApi.db.test.ts` (+3).
+- **Level:** fake Google, PGlite, stubbed Deno. The Edge Functions were not type-checked or run in Deno (not installed). No browser check of the live Integrations page. No Google request, no deployment.

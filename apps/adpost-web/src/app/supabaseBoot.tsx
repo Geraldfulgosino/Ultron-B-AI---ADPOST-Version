@@ -63,7 +63,15 @@ export function edgeServerActions(config: SupabaseConfig, client: SupabaseClient
         completeGoogle: async (query) => {
             const r = await integrations.completeGoogle(query);
             if (r.provider !== 'google_analytics' && r.provider !== 'google_search_console') throw new Error('Unexpected provider.');
-            return { websiteId: r.websiteId, provider: r.provider };
+            return { websiteId: r.websiteId, provider: r.provider, next: r.next };
+        },
+        startGoogle: (websiteId, provider) => integrations.startGoogle(websiteId, provider),
+        googleProperties: async (websiteId, provider) => (await integrations.googleProperties(websiteId, provider)).properties,
+        selectGoogleProperty: async (websiteId, provider, propertyId) => {
+            await integrations.selectGoogleProperty(websiteId, provider, propertyId);
+        },
+        syncGoogle: async (websiteId, provider) => {
+            await integrations.syncGoogle(websiteId, provider);
         },
     };
 }

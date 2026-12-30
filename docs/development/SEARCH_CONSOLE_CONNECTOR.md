@@ -3,6 +3,8 @@
 **Code:** `supabase/functions/_shared/integrations/{google,gsc,googleSync}.ts`. Edge function: `integration-google`.
 **Status:** implemented and tested with fakes. **No Google request has been made.**
 
+**2026-12-30:** `searchAppearance` is queried per type, because Google does not allow it next to `date`. See GOOGLE_PRODUCTION_READINESS.md.
+
 ## Authorization and property selection
 - **OAuth:** same flow as GA4 (see GOOGLE_ANALYTICS_CONNECTOR.md), with the scope `webmasters.readonly`.
 - **Listing:** `sites.list` returns verified properties only; `siteUnverifiedUser` entries are excluded.

@@ -36,10 +36,11 @@ describe('brand isolation (SELECT) across every brand-owned table', () => {
         // 25 core tables + 6 AI provider tables carrying brand_id (migration 0007).
         // + task_comments and platform_audit_events (migration 0009).
         // + 9 website-integration tables (migration 0010).
-        expect(tables.length).toBe(42);
+        // + ga4_period_totals (migration 0013).
+        expect(tables.length).toBe(43);
         expect(tables).toEqual(expect.arrayContaining(['clients', 'messages', 'tasks', 'knowledge_chunks', 'integration_secrets', 'audit_logs',
             'ai_provider_connections', 'ai_routing_policies', 'ai_agent_model_assignments', 'ai_usage_events', 'ai_provider_health_checks', 'ai_audit_events', 'task_comments', 'platform_audit_events',
-            'integration_oauth_states', 'integration_sync_runs', 'wp_content_items', 'ga4_metric_rows', 'gsc_metric_rows', 'seo_crawl_jobs', 'seo_crawl_pages', 'seo_findings', 'report_snapshots']));
+            'integration_oauth_states', 'integration_sync_runs', 'wp_content_items', 'ga4_metric_rows', 'ga4_period_totals', 'gsc_metric_rows', 'seo_crawl_jobs', 'seo_crawl_pages', 'seo_findings', 'report_snapshots']));
     });
 
     it('a POD-only manager never sees DMD or other-agency rows in any table', async () => {

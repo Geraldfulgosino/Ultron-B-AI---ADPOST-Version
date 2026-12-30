@@ -3,7 +3,10 @@
 **Written:** 2026-11-20 (Milestone 5). **Target:** Supabase staging `ppwkxlwxzutigepaizob` only. Never production, never Netlify, never `main`.
 **Status:** nothing in this checklist has been run. Every step marked **[APPROVAL]** is a remote change that needs your explicit approval, in the words given in section 13.
 
+**Updated 2026-12-30:** migration 0013, `integration-scheduler` and the Google Cloud details are in GOOGLE_PRODUCTION_READINESS.md. Its section 6 replaces section 11 here for real-account checks.
+
 This builds on, and does not replace:
+- GOOGLE_PRODUCTION_READINESS.md (Google Cloud, secrets, schedule, verification with a real account);
 - STAGING_MIGRATION_PLAN_0006_0009.md (dry run, pre-flight SQL and its addendum for 0010);
 - PHASE17_STAGING_RUNBOOK.md (dashboard settings and environment);
 - RLS_ROLE_TEST_MATRIX.md (role checks with real JWTs).
@@ -36,7 +39,7 @@ PGlite is Postgres compiled to WebAssembly with a Supabase-like stub. It does no
    select count(*) from public.platform_admins;            -- expect 0 before the bootstrap
    select slug from public.agencies;                       -- expect none, or no 'adpost' conflict
    ```
-5. A dry run (`supabase db push --dry-run`) must list exactly 0006 → 0012.
+5. A dry run (`supabase db push --dry-run`) must list exactly 0006 → 0013.
 
 ## 3. Database backup **[APPROVAL: included in the migration approval]**
 - `supabase db dump --linked -f staging-before-0006.dump`, plus `--data-only`. Both are git-ignored and stay on the laptop.
@@ -53,6 +56,7 @@ PGlite is Postgres compiled to WebAssembly with a Supabase-like stub. It does no
 | 0010 integrations | Integration tables, encrypted secrets, OAuth state | No app-user grants on secrets (tested) |
 | 0011 platform admin directory | Replaces `platform_admins_select_self` with one policy | Super Admins list Super Admins; others see only themselves |
 | 0012 property guard | Unique index on (provider, external property) for Google | Integrations table is empty on staging, so it cannot fail |
+| 0013 Google reliability | Adds columns, one table and two service-role functions | Existing connections, credentials and metrics are unchanged (tested) |
 
 All are forward-only, and each runs in its own transaction.
 
@@ -77,7 +81,7 @@ All are forward-only, and each runs in its own transaction.
 
 ## 7. OAuth redirect URLs (Google Cloud)
 - Authorized redirect URI: `http://127.0.0.1:5173/oauth/google/callback` for staging QA. Add the production origin only when production is approved.
-- Scopes on the consent screen: only `https://www.googleapis.com/auth/analytics.readonly` and `https://www.googleapis.com/auth/webmasters.readonly`.
+- Scopes on the consent screen: only `https://www.googleapis.com/auth/analytics.readonly`, `https://www.googleapis.com/auth/webmasters.readonly`, `openid` and `email`.
 - Consent screen in **Testing** mode, with the ADPOST Google account(s) listed as test users.
 
 ## 8. Edge Function secrets **[APPROVAL: secrets]**
@@ -122,7 +126,7 @@ For **each** website separately (ADPOST, then POD):
 - [ ] ADPOST Client User cannot open POD by URL, and the reverse.
 - [ ] Integrations show statuses and labels, but no credentials (check the network tab).
 - [ ] The GA4 and GSC numbers for ADPOST and POD differ and match the Google UI for the same dates (spot-check sessions and clicks).
-- [ ] Disconnect Google on one website: credentials deleted, Google grant revoked, an audit entry written, and the property can then be reused.
+- [ ] Disconnect Google on one website: credentials deleted, Google grant revoked (unless another website uses the same Google account), an audit entry written, and the property can then be reused.
 - [ ] Desktop and mobile widths, light and dark themes.
 
 Only after all of these pass do I propose setting `SUPABASE_ADAPTER_READY = true` in a commit, for your review.
@@ -138,7 +142,7 @@ Only after all of these pass do I propose setting `SUPABASE_ADAPTER_READY = true
 | Phrase | What I will do | Remote change |
 |---|---|---|
 | **"Approve staging preflight"** | §2: link and read-only checks (after you install the CLI and run `supabase login` yourself) | None (read-only) |
-| **"Approve staging migrations 0006–0012"** | §3 backup, then §4 push, then advisors | Schema |
+| **"Approve staging migrations 0006–0013"** | §3 backup, then §4 push, then advisors | Schema |
 | **"Approve staging auth config"** | §6 settings (you run the Super Admin bootstrap) | Auth settings |
 | **"Approve staging test users"** | §5 synthetic users and the RLS matrix | Users |
 | **"Approve Edge secrets and deploy"** | §8 and §9 (you provide the secret values) | Secrets, functions |

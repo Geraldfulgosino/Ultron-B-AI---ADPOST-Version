@@ -8,7 +8,7 @@ const PREV = { from: '2026-11-01', to: '2026-11-07' };
 
 const ga4 = (date: string, sessions: number, engaged: number, keyEvents: number | null = 1): Ga4Row => ({
     date, dimension: 'total', dimensionValue: '', activeUsers: sessions, totalUsers: sessions, sessions, engagedSessions: engaged, engagementRate: engaged / sessions,
-    screenPageViews: sessions * 2, eventCount: sessions * 5, keyEvents,
+    screenPageViews: sessions * 2, eventCount: sessions * 5, keyEvents, userEngagementSeconds: null,
 });
 const gsc = (date: string, clicks: number, impressions: number, position: number, dataState: GscRow['dataState'] = 'final'): GscRow => ({
     date, dimension: 'total', dimensionValue: '', clicks, impressions, ctr: clicks / impressions, position, dataState,

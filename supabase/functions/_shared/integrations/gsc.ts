@@ -56,26 +56,48 @@ export async function verifyGscProperty(fetchFn: typeof fetch, accessToken: stri
     return site;
 }
 
+/** Null for rows without a valid date or with missing metrics (nothing is filled in). */
+function toRow(row: { keys?: string[]; clicks?: number; impressions?: number; ctr?: number; position?: number }, dimension: GscDimension, firstIncomplete: string | null): GscRow | null {
+    const [date, value = ''] = row.keys ?? [];
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+    if (![row.clicks, row.impressions, row.ctr, row.position].every((n) => typeof n === 'number' && Number.isFinite(n))) return null;
+    return {
+        date, dimension, dimensionValue: value.slice(0, 2048),
+        clicks: row.clicks!, impressions: row.impressions!, ctr: row.ctr!, position: row.position!,
+        dataState: firstIncomplete && date >= firstIncomplete ? 'fresh' : 'final',
+    };
+}
+
 export async function querySearchAnalytics(fetchFn: typeof fetch, accessToken: string, siteUrl: string, range: DateRange, dimension: GscDimension, o: { maxRows?: number } = {}): Promise<{ rows: GscRow[]; truncated: boolean; firstIncompleteDate: string | null }> {
     const rowLimit = 25_000;
     const maxRows = Math.min(o.maxRows ?? 100_000, 500_000);
     const out = new Map<string, GscRow>();
     let firstIncomplete: string | null = null;
+    const query = (body: Record<string, unknown>) => googleApi<{ rows?: Array<{ keys?: string[]; clicks?: number; impressions?: number; ctr?: number; position?: number }>; metadata?: { first_incomplete_date?: string } }>(
+        fetchFn, accessToken, `https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(siteUrl)}/searchAnalytics/query`,
+        { method: 'POST', body: { startDate: range.from, endDate: range.to, type: 'web', dataState: 'all', rowLimit, startRow: 0, ...body } },
+    );
+    if (dimension === 'searchAppearance') {
+        // Google refuses searchAppearance next to any other dimension: list the types, then filter by each.
+        const types = ((await query({ dimensions: ['searchAppearance'] })).rows ?? []).map((r) => r.keys?.[0]).filter((t): t is string => !!t);
+        const rows: GscRow[] = [];
+        for (const type of types) {
+            const r = await query({ dimensions: ['date'], dimensionFilterGroups: [{ filters: [{ dimension: 'searchAppearance', operator: 'equals', expression: type }] }] });
+            firstIncomplete ??= r.metadata?.first_incomplete_date ?? null;
+            for (const row of r.rows ?? []) {
+                const parsed = toRow({ ...row, keys: [row.keys?.[0] ?? '', type] }, dimension, firstIncomplete);
+                if (parsed) rows.push(parsed);
+            }
+        }
+        return { rows, truncated: false, firstIncompleteDate: firstIncomplete };
+    }
     for (let startRow = 0; ; startRow += rowLimit) {
-        const r = await googleApi<{ rows?: Array<{ keys?: string[]; clicks?: number; impressions?: number; ctr?: number; position?: number }>; metadata?: { first_incomplete_date?: string } }>(
-            fetchFn, accessToken, `https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(siteUrl)}/searchAnalytics/query`,
-            { method: 'POST', body: { startDate: range.from, endDate: range.to, dimensions: ['date', ...(dimension === 'total' ? [] : [dimension])], type: 'web', dataState: 'all', rowLimit, startRow } },
-        );
+        const r = await query({ dimensions: ['date', ...(dimension === 'total' ? [] : [dimension])], startRow });
         firstIncomplete ??= r.metadata?.first_incomplete_date ?? null;
         for (const row of r.rows ?? []) {
-            const [date, value = ''] = row.keys ?? [];
-            if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
-            if (![row.clicks, row.impressions, row.ctr, row.position].every((n) => typeof n === 'number' && Number.isFinite(n))) continue;
-            out.set(`${date}|${value}`, {
-                date, dimension, dimensionValue: value.slice(0, 2048),
-                clicks: row.clicks!, impressions: row.impressions!, ctr: row.ctr!, position: row.position!,
-                dataState: firstIncomplete && date >= firstIncomplete ? 'fresh' : 'final',
-            });
+            const parsed = toRow(row, dimension, firstIncomplete);
+            if (!parsed) continue;
+            out.set(`${parsed.date}|${parsed.dimensionValue}`, parsed);
             if (out.size >= maxRows) return { rows: [...out.values()], truncated: true, firstIncompleteDate: firstIncomplete };
         }
         if ((r.rows?.length ?? 0) < rowLimit) break;

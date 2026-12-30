@@ -59,3 +59,4 @@ Each row's commit is the milestone commit *before* this log line was added; the 
 | 2026-11-25 | VCA demo in dashboard, SEO overview, intelligence, reports/exports, insights, integrations | cf5ef8e | ok | cf5ef8e |
 | 2026-11-25 | VCA demo reset (admin-only, confirm-gated) | 5e5edff | ok | 5e5edff |
 | 2026-11-25 | VCA demo docs, score tuning, plain-text chat label | (this commit) | see next entry | — |
+| 2026-12-30 | Google GA4/GSC production readiness: transport, tokens, scheduler, migration 0013, live Integrations page, docs | (this commit) | see next entry | — |

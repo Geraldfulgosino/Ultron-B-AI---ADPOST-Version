@@ -164,14 +164,58 @@ describe('Google OAuth callback in live mode', () => {
     it('continues at the website of the server-confirmed integration; another client’s website is refused', async () => {
         const lipskySite = X.liveSite;
         const cmsSite = (await db.query<{ id: string }>(`select id from public.websites where brand_id = '${C.cms}' limit 1`)).rows[0]!.id;
-        const forSite = (websiteId: string) => async () => ({ websiteId, provider: 'google_analytics' as const });
+        const forSite = (websiteId: string) => async () => ({ websiteId, provider: 'google_analytics' as const, next: 'select_property' as const });
         const own = await pgBackend(db, PASSWORD, { completeGoogle: forSite(lipskySite) });
         await own.auth.signIn(U.vcaAdmin.email, PASSWORD);
         expect(await own.api().integrations.completeGoogleAuthorization({ state: 's', code: 'c', error: null }))
-            .toEqual({ websiteId: lipskySite, provider: 'google_analytics', returnPath: `/a/vca/c/lipsky/websites/${lipskySite}` });
+            .toEqual({ websiteId: lipskySite, provider: 'google_analytics', next: 'select_property', returnPath: '/a/vca/c/lipsky/integrations' });
         const other = await pgBackend(db, PASSWORD, { completeGoogle: forSite(cmsSite) });
         await other.auth.signIn(U.lipskyUser.email, PASSWORD);
         await expect(other.api().integrations.completeGoogleAuthorization({ state: 's', code: 'c', error: null })).rejects.toBeInstanceOf(AccessDeniedError);
+    });
+});
+
+describe('Google connections in live mode', () => {
+    const serverCalls: unknown[][] = [];
+    const server = {
+        startGoogle: async (...a: unknown[]) => { serverCalls.push(['start', ...a]); return { authorizationUrl: 'https://accounts.google.com/x' }; },
+        googleProperties: async (...a: unknown[]) => { serverCalls.push(['properties', ...a]); return []; },
+        selectGoogleProperty: async (...a: unknown[]) => { serverCalls.push(['select', ...a]); },
+        syncGoogle: async (...a: unknown[]) => { serverCalls.push(['sync', ...a]); },
+    };
+    const api = async (u: TestUser) => {
+        const b = await pgBackend(db, PASSWORD, server);
+        await b.auth.signIn(u.email, PASSWORD);
+        return b.api().integrations;
+    };
+
+    it('lists the full connection for staff; the Google account is hidden from Client Users', async () => {
+        await db.exec(`update public.integrations set external_account_name = 'seo@vca.example.test', external_property_name = 'LIPSKY GA4', next_sync_at = now() where website_id = '${X.liveSite}'`);
+        expect((await (await api(U.vcaAdmin)).list(C.lipsky!))[0]!.connection).toMatchObject({ status: 'connected', accountName: 'seo@vca.example.test', propertyName: 'LIPSKY GA4', nextSyncAt: expect.any(String) });
+        const seen = await (await api(U.lipskyUser)).list(C.lipsky!);
+        expect(seen[0]!.connection).toMatchObject({ status: 'connected', accountName: null });
+        expect(JSON.stringify(seen)).not.toContain('seo@vca.example.test');
+    });
+
+    it('actions reach the server only for administrators and only for the client’s own website', async () => {
+        const cmsSite = (await db.query<{ id: string }>(`select id from public.websites where brand_id = '${C.cms}' limit 1`)).rows[0]!.id;
+        const admin = await api(U.vcaAdmin);
+        const client = await api(U.lipskyUser);
+        const int = (await admin.list(C.lipsky!))[0]!;
+        for (const refused of [
+            () => client.startGoogle(C.lipsky!, X.liveSite, 'google_analytics'), () => client.sync(C.lipsky!, int.id), () => client.googleProperties(C.lipsky!, X.liveSite, 'google_analytics'),
+            () => client.selectGoogleProperty(C.lipsky!, X.liveSite, 'google_analytics', 'properties/1'), () => admin.startGoogle(C.lipsky!, cmsSite, 'google_analytics'), () => admin.sync(C.cms!, int.id),
+        ]) await expect(refused()).rejects.toBeInstanceOf(AccessDeniedError);
+        expect(serverCalls).toEqual([]);
+        await admin.startGoogle(C.lipsky!, X.liveSite, 'google_analytics');
+        await admin.sync(C.lipsky!, int.id);
+        expect(serverCalls).toEqual([['start', X.liveSite, 'google_analytics'], ['sync', X.liveSite, 'google_analytics']]);
+    });
+
+    it('a connected integration must be disconnected before its record is removed', async () => {
+        const admin = await api(U.vcaAdmin);
+        const int = (await admin.list(C.lipsky!))[0]!;
+        await expect(admin.remove(C.lipsky!, int.id)).rejects.toThrow(/Disconnect/);
     });
 });
 

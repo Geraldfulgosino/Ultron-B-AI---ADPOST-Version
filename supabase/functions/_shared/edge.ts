@@ -22,6 +22,14 @@ export function json(req: Request, status: number, body: unknown): Response {
     return new Response(JSON.stringify(body), { status, headers: { ...cors(req), 'content-type': 'application/json' } });
 }
 
+/** Server-only client without a user, for the scheduler. */
+export function serviceClient() {
+    const url = Deno.env.get('SUPABASE_URL');
+    const service = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+    if (!url || !service) throw new Error('Edge runtime is missing Supabase configuration.');
+    return createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false } });
+}
+
 /** Caller-scoped client (RLS as the user) and the server-only service client. */
 export async function clientsFor(req: Request) {
     const url = Deno.env.get('SUPABASE_URL');

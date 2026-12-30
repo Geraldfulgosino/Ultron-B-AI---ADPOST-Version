@@ -13,7 +13,7 @@ export interface Ga4Property {
     accountName: string;
 }
 
-export const GA4_METRICS = ['activeUsers', 'totalUsers', 'sessions', 'engagedSessions', 'engagementRate', 'screenPageViews', 'eventCount', 'keyEvents'] as const;
+export const GA4_METRICS = ['activeUsers', 'totalUsers', 'sessions', 'engagedSessions', 'engagementRate', 'screenPageViews', 'eventCount', 'keyEvents', 'userEngagementDuration'] as const;
 export const GA4_DIMENSIONS = ['total', 'sessionDefaultChannelGroup', 'sessionSourceMedium', 'deviceCategory', 'country', 'landingPage'] as const;
 export type Ga4Dimension = (typeof GA4_DIMENSIONS)[number];
 
@@ -29,6 +29,14 @@ export interface Ga4Row {
     screenPageViews: number | null;
     eventCount: number | null;
     keyEvents: number | null;
+    /** Total seconds the site was in the foreground (Google's userEngagementDuration). */
+    userEngagementSeconds: number | null;
+}
+
+/** Totals Google computed for a whole period. Unique users cannot be derived by adding up days. */
+export interface Ga4PeriodTotals extends Omit<Ga4Row, 'date' | 'dimension' | 'dimensionValue'> {
+    /** Engagement time per active user, as in the Google Analytics interface. */
+    averageEngagementSeconds: number | null;
 }
 
 export async function listGa4Properties(fetchFn: typeof fetch, accessToken: string): Promise<Ga4Property[]> {
@@ -56,6 +64,44 @@ export async function verifyGa4Property(fetchFn: typeof fetch, accessToken: stri
 
 const toIsoDate = (yyyymmdd: string) => (/^\d{8}$/.test(yyyymmdd) ? `${yyyymmdd.slice(0, 4)}-${yyyymmdd.slice(4, 6)}-${yyyymmdd.slice(6, 8)}` : null);
 
+interface ReportRow { dimensionValues?: Array<{ value?: string }>; metricValues?: Array<{ value?: string }> }
+interface Report { dimensionHeaders?: Array<{ name: string }>; metricHeaders?: Array<{ name: string }>; rows?: ReportRow[]; rowCount?: number; metadata?: { timeZone?: string } }
+
+/** Maps a row's metrics by header name; a missing or empty value stays null. */
+function metricsOf(report: Report, row: ReportRow) {
+    const metric = (name: (typeof GA4_METRICS)[number]) => {
+        const i = (report.metricHeaders ?? []).findIndex((h) => h.name === name);
+        const v = i < 0 ? undefined : row.metricValues?.[i]?.value;
+        const n = v === undefined || v === '' ? NaN : Number(v);
+        return Number.isFinite(n) ? n : null;
+    };
+    return {
+        activeUsers: metric('activeUsers'), totalUsers: metric('totalUsers'), sessions: metric('sessions'),
+        engagedSessions: metric('engagedSessions'), engagementRate: metric('engagementRate'),
+        screenPageViews: metric('screenPageViews'), eventCount: metric('eventCount'), keyEvents: metric('keyEvents'),
+        userEngagementSeconds: metric('userEngagementDuration'),
+    };
+}
+
+/** Totals for the current and the previous period. A period without data is null, not zero. */
+export async function runGa4PeriodTotals(fetchFn: typeof fetch, accessToken: string, propertyId: string, ranges: { current: DateRange; previous: DateRange }): Promise<{ current: Ga4PeriodTotals | null; previous: Ga4PeriodTotals | null }> {
+    const r = await googleApi<Report>(fetchFn, accessToken, `https://analyticsdata.googleapis.com/v1beta/${propertyId}:runReport`, {
+        method: 'POST',
+        body: {
+            dateRanges: (['current', 'previous'] as const).map((name) => ({ name, startDate: ranges[name].from, endDate: ranges[name].to })),
+            metrics: GA4_METRICS.map((name) => ({ name })),
+        },
+    });
+    const at = Math.max(0, (r.dimensionHeaders ?? []).findIndex((h) => h.name === 'dateRange')); // added by Google when several ranges are requested
+    const totals = (name: string): Ga4PeriodTotals | null => {
+        const row = r.rows?.find((x) => x.dimensionValues?.[at]?.value === name);
+        if (!row) return null;
+        const m = metricsOf(r, row);
+        return { ...m, averageEngagementSeconds: m.activeUsers && m.userEngagementSeconds !== null ? m.userEngagementSeconds / m.activeUsers : null };
+    };
+    return { current: totals('current'), previous: totals('previous') };
+}
+
 /** One runReport per dimension, paginated (limit/offset), normalized and de-duplicated. */
 export async function runGa4Report(fetchFn: typeof fetch, accessToken: string, propertyId: string, range: DateRange, dimension: Ga4Dimension, o: { maxRows?: number } = {}): Promise<{ rows: Ga4Row[]; truncated: boolean; timeZone: string | null }> {
     const limit = 10_000;
@@ -70,27 +116,15 @@ export async function runGa4Report(fetchFn: typeof fetch, accessToken: string, p
             limit, offset, keepEmptyRows: false, returnPropertyQuota: false,
             orderBys: [{ dimension: { dimensionName: 'date' } }],
         };
-        const r = await googleApi<{ dimensionHeaders?: Array<{ name: string }>; metricHeaders?: Array<{ name: string }>; rows?: Array<{ dimensionValues?: Array<{ value?: string }>; metricValues?: Array<{ value?: string }> }>; rowCount?: number; metadata?: { timeZone?: string } }>(
+        const r = await googleApi<Report>(
             fetchFn, accessToken, `https://analyticsdata.googleapis.com/v1beta/${propertyId}:runReport`, { method: 'POST', body },
         );
         timeZone ??= r.metadata?.timeZone ?? null;
-        const mIdx = Object.fromEntries((r.metricHeaders ?? []).map((h, i) => [h.name, i]));
-        const metric = (row: { metricValues?: Array<{ value?: string }> }, name: string) => {
-            const i = mIdx[name];
-            const v = i === undefined ? undefined : row.metricValues?.[i]?.value;
-            const n = v === undefined || v === '' ? NaN : Number(v);
-            return Number.isFinite(n) ? n : null;
-        };
         for (const row of r.rows ?? []) {
             const date = toIsoDate(row.dimensionValues?.[0]?.value ?? '');
             if (!date) continue;
             const value = dimension === 'total' ? '' : (row.dimensionValues?.[1]?.value ?? '').slice(0, 1000);
-            rows.set(`${date}|${value}`, {
-                date, dimension, dimensionValue: value,
-                activeUsers: metric(row, 'activeUsers'), totalUsers: metric(row, 'totalUsers'), sessions: metric(row, 'sessions'),
-                engagedSessions: metric(row, 'engagedSessions'), engagementRate: metric(row, 'engagementRate'),
-                screenPageViews: metric(row, 'screenPageViews'), eventCount: metric(row, 'eventCount'), keyEvents: metric(row, 'keyEvents'),
-            });
+            rows.set(`${date}|${value}`, { date, dimension, dimensionValue: value, ...metricsOf(r, row) });
             if (rows.size >= maxRows) return { rows: [...rows.values()], truncated: true, timeZone };
         }
         const total = r.rowCount ?? 0;

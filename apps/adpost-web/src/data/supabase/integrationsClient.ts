@@ -53,7 +53,7 @@ export function createIntegrationsClient(deps: IntegrationsClientDeps) {
         crawl: (websiteId: string, maxPages?: number) => call<Record<string, unknown>>('integration-sync', { action: 'crawl', websiteId: site(websiteId), maxPages }),
         disconnect: (websiteId: string, provider: LiveProvider) => call<{ status: 'not_connected' }>('integration-sync', { action: 'disconnect', websiteId: site(websiteId), provider }),
         startGoogle: (websiteId: string, provider: 'google_analytics' | 'google_search_console') => call<{ authorizationUrl: string }>('integration-google', { action: 'start', websiteId: site(websiteId), provider }),
-        completeGoogle: (q: { state: string | null; code: string | null; error: string | null }) => call<{ websiteId: string; provider: string; next: 'select_property' }>('integration-google', { action: 'callback', ...q }),
+        completeGoogle: (q: { state: string | null; code: string | null; error: string | null }) => call<{ websiteId: string; provider: string; next: 'connected' | 'select_property' }>('integration-google', { action: 'callback', ...q }),
         googleProperties: (websiteId: string, provider: 'google_analytics' | 'google_search_console') =>
             call<{ properties: Array<{ id: string; name: string; account: string; coversWebsite: boolean | null }> }>('integration-google', { action: 'properties', websiteId: site(websiteId), provider }),
         selectGoogleProperty: (websiteId: string, provider: 'google_analytics' | 'google_search_console', propertyId: string) =>

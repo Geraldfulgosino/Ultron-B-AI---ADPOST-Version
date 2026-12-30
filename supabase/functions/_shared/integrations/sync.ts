@@ -34,7 +34,8 @@ export interface SyncRepository {
     website(websiteId: string): Promise<WebsiteRef | null>;
     integration(websiteId: string, provider: IntegrationProvider): Promise<IntegrationRow | null>;
     ensureIntegration(website: WebsiteRef, provider: IntegrationProvider, authMethod: IntegrationRow['authMethod'], userId: string): Promise<IntegrationRow>;
-    updateIntegration(id: string, patch: Partial<{ status: IntegrationStatus; verifiedAt: string | null; lastSuccessAt: string; lastFailureAt: string; errorCategory: string | null; lastErrorMessage: string | null; credentialConfigured: boolean; config: Record<string, unknown>; externalPropertyId: string | null; label: string }>): Promise<void>;
+    /** With `only`, nothing changes if the connection no longer uses that property (disconnected or reselected meanwhile). */
+    updateIntegration(id: string, patch: Partial<{ status: IntegrationStatus; verifiedAt: string | null; lastSuccessAt: string; lastFailureAt: string; errorCategory: string | null; lastErrorMessage: string | null; credentialConfigured: boolean; config: Record<string, unknown>; externalPropertyId: string | null; label: string; accountName: string | null; propertyName: string | null; nextSyncAt: string | null }>, only?: { ifPropertyId: string }): Promise<void>;
     /** Throws IntegrationError('limit_exceeded'… ) if a run of this kind is already running. */
     startRun(integration: IntegrationRow, website: WebsiteRef, kind: string, userId: string): Promise<string>;
     finishRun(runId: string, r: { status: 'succeeded' | 'failed' | 'cancelled'; recordsRead: number; recordsWritten: number; truncated: boolean; errorCategory?: string | null; errorMessage?: string | null }): Promise<void>;
@@ -126,7 +127,7 @@ export async function disconnectIntegration(ctx: SyncContext, websiteId: string,
     const secret = await ctx.repo.readSecret(integration.id);
     if (secret && revoke) await revoke(secret).catch(() => undefined); // provider revocation is best effort
     await ctx.repo.deleteSecret(integration.id);
-    await ctx.repo.updateIntegration(integration.id, { status: 'not_connected', verifiedAt: null, credentialConfigured: false, externalPropertyId: null });
+    await ctx.repo.updateIntegration(integration.id, { status: 'not_connected', verifiedAt: null, credentialConfigured: false, externalPropertyId: null, propertyName: null, accountName: null, nextSyncAt: null, errorCategory: null, lastErrorMessage: null });
     await ctx.repo.audit(website, ctx.userId, 'integration.disconnected', { provider });
     return { status: 'not_connected' as const };
 }

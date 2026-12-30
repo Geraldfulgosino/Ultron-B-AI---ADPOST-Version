@@ -173,6 +173,24 @@ export interface Integration {
     simulated?: boolean;
     /** Most recent sync attempts, newest first (simulated rows only locally). */
     syncHistory?: IntegrationSyncEvent[];
+    /** Live mode only: the server's full state of the connection. Never contains credentials. */
+    connection?: LiveConnection;
+}
+
+export interface LiveConnection {
+    status: 'not_connected' | 'pending_authorization' | 'connected' | 'syncing' | 'sync_completed' | 'sync_failed'
+        | 'credentials_expired' | 'permission_denied' | 'rate_limited' | 'disabled';
+    /** Email of the connected Google account; null for Client Users and until sign-in is finished. */
+    accountName: string | null;
+    propertyId: string | null;
+    propertyName: string | null;
+    enabled: boolean;
+    lastSuccessAt: ISODate | null;
+    lastFailureAt: ISODate | null;
+    lastError: string | null;
+    errorCategory: string | null;
+    /** When the scheduler may sync next; null while an administrator has to act first. */
+    nextSyncAt: ISODate | null;
 }
 
 export interface IntegrationSyncEvent {

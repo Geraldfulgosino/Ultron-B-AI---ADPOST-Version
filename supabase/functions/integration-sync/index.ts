@@ -5,13 +5,13 @@
  *   wp_connect { username, applicationPassword }   admins only; stored encrypted after WordPress accepts it
  *   wp_sync { types? }            inventory sync (public, or authenticated if credentials are stored)
  *   crawl { maxPages?, maxDepth? }   bounded technical SEO crawl
- *   disconnect { provider }       admins only; deletes stored credentials (Google grants are revoked)
+ *   disconnect { provider }       admins only; deletes stored credentials (the Google grant is revoked unless other websites use it)
  *
  * Permission: public.integration_permissions(websiteId) evaluated with the CALLER's JWT.
  * Website: loaded with the caller's JWT (RLS). Writes: service role, after those checks.
  * Rate limit: at most 12 runs per website in 10 minutes.
  *
- * STATUS: implemented; NOT deployed. Needs migrations 0006–0010 on staging, the secret
+ * STATUS: implemented; NOT deployed. Needs migrations 0006–0013 on staging, the secret
  * INTEGRATION_ENCRYPTION_KEY (32 random bytes, base64) and owner approval.
  */
 // @ts-nocheck: Deno runtime file; type-checked by `supabase functions deploy`.
@@ -20,7 +20,7 @@ import { IntegrationError } from '../_shared/integrations/types.ts';
 import { importKey } from '../_shared/integrations/secrets.ts';
 import { supabaseRepository } from '../_shared/integrations/supabaseRepo.ts';
 import { connectWordPressCredentials, disconnectIntegration, discoverWordPressSite, runTechnicalCrawl, syncWordPressContent } from '../_shared/integrations/sync.ts';
-import { revokeGoogleToken } from '../_shared/integrations/google.ts';
+import { disconnectGoogle } from '../_shared/integrations/googleSync.ts';
 
 const HTTP_STATUS = { not_found: 404, permission_denied: 403, auth_failed: 400, credentials_expired: 409, rate_limited: 429, limit_exceeded: 429, blocked_url: 400, site_mismatch: 409, not_wordpress: 422, not_configured: 503 };
 
@@ -45,8 +45,7 @@ Deno.serve(async (req) => {
             case 'disconnect': {
                 const provider = ['wordpress', 'google_analytics', 'google_search_console', 'site_crawler'].includes(body.provider) ? body.provider : null;
                 if (!provider) return json(req, 400, { error: 'Unknown provider.' });
-                const revoke = provider.startsWith('google_') ? async (s) => { if (s?.refreshToken) await revokeGoogleToken(s.refreshToken, fetch); } : undefined;
-                return json(req, 200, await disconnectIntegration(ctx, websiteId, provider, revoke));
+                return json(req, 200, provider.startsWith('google_') ? await disconnectGoogle(ctx, websiteId, provider) : await disconnectIntegration(ctx, websiteId, provider));
             }
             default: return json(req, 400, { error: 'Unknown action.' });
         }

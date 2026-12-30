@@ -1,12 +1,20 @@
 # Session Handoff
 
-**Updated:** 2026-11-25 (VCA demonstration dataset, local mock adapter only; made on the desktop checkout)
+**Updated:** 2026-12-30 (Google integrations: production readiness, local only; made on the desktop checkout)
 **Project root (current, laptop):** `C:\Users\GeraldFulgosino\Documents\Ultron-B-AI---ADPOST-Version`. Until 2026-11-13 the project lived on a desktop at `C:\LUGENIX\AI AGENTS\ULTRON B AI - ADPOST\ultron-b-ai-sprint-16-client-dashboard-reporting-production`.
 **Branch:** `feature/adpost-react-supabase-ai`, pushed. The remote SHA is in GITHUB_SYNC_LOG.md. `main` is untouched.
 **Supabase:** `adpost-staging`, ref `ppwkxlwxzutigepaizob`. It was linked from the desktop. On the laptop the Supabase CLI is **not installed and not linked** (see below).
 **Applied to staging:** 0001–0005 only. Staging is empty except 6 agent templates (read-only precheck).
-**Local only, awaiting approval:** 0006–0010, **0011_platform_admin_directory** and **0012_integration_property_guard** (2026-11-20), plus the ADPOST/POD pilot seed `supabase/seeds/pilot/adpost_pod_pilot.sql`. The Lugenix pilot seed is kept for later and is not part of the next staging step.
-**Deployed Edge Functions:** none. Implemented: `agent-execute`, `ai-connection-test`, `user-invite`, **`integration-sync`**, **`integration-google`**.
+**Local only, awaiting approval:** 0006–0010, **0011_platform_admin_directory** and **0012_integration_property_guard** (2026-11-20), **0013_google_reliability** (2026-12-30), plus the ADPOST/POD pilot seed `supabase/seeds/pilot/adpost_pod_pilot.sql`. The Lugenix pilot seed is kept for later and is not part of the next staging step.
+**Deployed Edge Functions:** none. Implemented: `agent-execute`, `ai-connection-test`, `user-invite`, **`integration-sync`**, **`integration-google`**, **`integration-scheduler`**.
+
+## 2026-12-30: Google GA4/GSC production readiness (read first for Google)
+- **Read:** GOOGLE_PRODUCTION_READINESS.md (audit, checklists, verification with a real account, open points).
+- **Done, local only:** reliable transport, token cache and refresh lease, crash recovery, safe disconnect, schedule, period totals, live Integrations page. Migration 0013 and `integration-scheduler` are new.
+- **Nothing remote:** no Google request, no migration, no deployment.
+- **Next, with approval:** staging preflight and migrations, then one real connection (Lugenix).
+- **Next, no approval needed:** let the live dashboard pages read `ga4_period_totals`, `ga4_metric_rows` and `gsc_metric_rows` (filter by the current property).
+- **Owner decisions:** the production record of GoldStar ATM; the ADPOST and POD URLs.
 
 ## 2026-11-25: VCA demonstration data (read first for the VCA demo)
 - **What:** synthetic, labelled demo data for CMS, LIPSKY, HLDC and LOOP19 in the **local mock adapter only**. Plan: VCA_DEMO_DATA_PLAN.md. Checklist: VCA_DEMO_QA_CHECKLIST.md. Walkthrough: VCA_TEAM_PRESENTATION_GUIDE.md.

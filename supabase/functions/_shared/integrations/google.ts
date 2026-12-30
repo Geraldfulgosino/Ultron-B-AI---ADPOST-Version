@@ -3,7 +3,8 @@
  *
  * - Server-side only: the client secret, authorization codes, access and refresh tokens never reach
  *   the browser. The browser is only redirected to accounts.google.com and back to the callback.
- * - Read-only scopes: analytics.readonly and webmasters.readonly.
+ * - Read-only scopes: analytics.readonly and webmasters.readonly, plus openid/email (identity only)
+ *   so the dashboard can show which Google account is connected.
  * - state is random, stored as a SHA-256 hash with the PKCE verifier (encrypted), bound to the user
  *   and website, single-use and short-lived.
  * - Requests go only to fixed Google API hosts (no user-supplied URLs).
@@ -15,6 +16,7 @@ export const GOOGLE_SCOPES = {
     google_search_console: ['https://www.googleapis.com/auth/webmasters.readonly'],
 } as const;
 export type GoogleProvider = keyof typeof GOOGLE_SCOPES;
+const IDENTITY_SCOPES = ['openid', 'email'];
 
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -25,6 +27,16 @@ export interface GoogleOAuthConfig {
     clientId: string;
     clientSecret: string;
     redirectUri: string;
+}
+
+/** The app's callback route only: https, or http on a local development host. Google compares it exactly. */
+export function assertRedirectUri(uri: string): void {
+    let u: URL | null = null;
+    try { u = new URL(uri); } catch { /* reported below */ }
+    const local = u?.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(u.hostname);
+    if (!u || (u.protocol !== 'https:' && !local) || u.pathname !== '/oauth/google/callback' || u.search || u.hash || u.username || u.password) {
+        throw new IntegrationError('not_configured', 'The Google redirect URI is not configured correctly on the server.');
+    }
 }
 
 const hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
@@ -50,7 +62,7 @@ export function buildAuthorizationUrl(cfg: Pick<GoogleOAuthConfig, 'clientId' | 
     u.searchParams.set('client_id', cfg.clientId);
     u.searchParams.set('redirect_uri', cfg.redirectUri);
     u.searchParams.set('response_type', 'code');
-    u.searchParams.set('scope', GOOGLE_SCOPES[provider].join(' '));
+    u.searchParams.set('scope', [...GOOGLE_SCOPES[provider], ...IDENTITY_SCOPES].join(' '));
     u.searchParams.set('access_type', 'offline');
     u.searchParams.set('prompt', 'consent');
     u.searchParams.set('include_granted_scopes', 'false');
@@ -93,29 +105,115 @@ export interface GoogleTokens {
     expiresAt: string;
     refreshToken: string | null;
     scopes: string[];
+    /** Email of the Google account, from the ID token (sign-in only; a refresh returns none). */
+    accountEmail: string | null;
 }
 
-function classifyGoogle(status: number, body: unknown): IntegrationError {
-    const err = (body as { error?: string | { status?: string; message?: string } })?.error;
+interface GoogleErrorBody { error?: string | { status?: string; errors?: Array<{ reason?: string }>; details?: Array<{ reason?: string }> } }
+const errorReasons = (body: unknown): string[] => {
+    const err = (body as GoogleErrorBody | null)?.error;
+    if (!err || typeof err === 'string') return [];
+    return [...(err.errors ?? []), ...(err.details ?? [])].map((x) => x.reason ?? '').filter(Boolean);
+};
+const RATE_REASONS = ['rateLimitExceeded', 'userRateLimitExceeded', 'RATE_LIMIT_EXCEEDED'];
+const QUOTA_REASONS = ['quotaExceeded', 'dailyLimitExceeded'];
+
+/** Google reports quota and disabled-API errors as 403 too, so the reason decides before the status. */
+function classifyGoogle(status: number, body: unknown, retryAfter: number | null = null): IntegrationError {
+    const err = (body as GoogleErrorBody | null)?.error;
     const code = typeof err === 'string' ? err : err?.status ?? '';
+    const reasons = errorReasons(body);
+    if (code === 'invalid_client' || code === 'unauthorized_client') return new IntegrationError('not_configured', 'Google rejected the server’s OAuth client. An administrator must check the OAuth client ID and secret.');
+    if (code === 'admin_policy_enforced') return new IntegrationError('permission_denied', 'The Google Workspace administrator of this account blocks this access.');
+    if (reasons.some((r) => r === 'SERVICE_DISABLED' || r === 'accessNotConfigured')) return new IntegrationError('not_configured', 'The required Google API is not enabled in the Google Cloud project.');
+    if (reasons.some((r) => RATE_REASONS.includes(r) || QUOTA_REASONS.includes(r))) return new IntegrationError('rate_limited', 'Google API quota or rate limit reached. Try again later.', retryAfter);
     if (code === 'invalid_grant' || status === 401) return new IntegrationError('credentials_expired', 'Google authorization expired or was revoked. Reconnect the integration.');
     if (status === 403 || code === 'PERMISSION_DENIED') return new IntegrationError('permission_denied', 'The connected Google account cannot access this resource.');
-    if (status === 429 || code === 'RESOURCE_EXHAUSTED') return new IntegrationError('rate_limited', 'Google API quota or rate limit reached. Try again later.');
+    if (status === 429 || code === 'RESOURCE_EXHAUSTED') return new IntegrationError('rate_limited', 'Google API quota or rate limit reached. Try again later.', retryAfter);
     if (status === 404) return new IntegrationError('not_found', 'The Google resource was not found.');
     if (status === 400) return new IntegrationError('invalid_response', 'Google rejected the request.');
     return new IntegrationError('provider_error', `Google returned HTTP ${status}.`);
 }
 
+// ── Reliability: timeouts, bounded retries, Retry-After ────────────────────────────────────────
+export interface RetryPolicy {
+    /** Per attempt, including reading the body. */
+    timeoutMs: number;
+    attempts: number;
+    baseDelayMs: number;
+    /** A longer Retry-After is not waited for: the error is returned with retryAfterSeconds. */
+    maxDelayMs: number;
+    /** Epoch ms after which no attempt starts, so a run ends before the Edge runtime stops it. */
+    deadlineAt: number | null;
+    sleep: (ms: number) => Promise<void>;
+    random: () => number;
+}
+export const DEFAULT_RETRY: RetryPolicy = {
+    timeoutMs: 20_000, attempts: 3, baseDelayMs: 500, maxDelayMs: 10_000, deadlineAt: null,
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)), random: Math.random,
+};
+
+const retryAfterSeconds = (res: Response): number | null => {
+    const n = Number(res.headers.get('retry-after') ?? NaN);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+};
+
+/**
+ * Wraps fetch for Google's read-only and token endpoints. Network errors, timeouts, 5xx and
+ * short-term rate limits are retried; permission errors and exhausted quotas are not.
+ * Never use it with attempts > 1 for an authorization code, which works only once.
+ */
+export function reliableFetch(fetchFn: typeof fetch, over: Partial<RetryPolicy> = {}): typeof fetch {
+    const p = { ...DEFAULT_RETRY, ...over };
+    return (async (input: string, init: RequestInit = {}) => {
+        for (let attempt = 1; ; attempt++) {
+            const left = p.deadlineAt === null ? Infinity : p.deadlineAt - Date.now();
+            if (left <= 0) throw new IntegrationError('network', 'Google took too long to answer. Try again later.');
+            const abort = new AbortController();
+            const timer = setTimeout(() => abort.abort(new Error('timeout')), Math.min(p.timeoutMs, left));
+            let wait = p.baseDelayMs * 2 ** (attempt - 1) * (1 + p.random());
+            try {
+                const res = await fetchFn(input, { ...init, signal: abort.signal });
+                const text = await res.text();
+                const answer = new Response(text || null, { status: res.status, headers: res.headers });
+                let reasons: string[] = [];
+                if (res.status === 403) try { reasons = errorReasons(JSON.parse(text)); } catch { /* not JSON */ }
+                const retryable = res.status >= 500 || res.status === 429 || reasons.some((r) => RATE_REASONS.includes(r));
+                const after = retryAfterSeconds(res);
+                if (after !== null) wait = after * 1000;
+                if (!retryable || attempt >= p.attempts || wait > p.maxDelayMs) return answer;
+            } catch {
+                if (attempt >= p.attempts) throw new IntegrationError('network', abort.signal.aborted ? 'Google did not answer in time. Try again later.' : 'Google could not be reached. Try again later.');
+            } finally {
+                clearTimeout(timer);
+            }
+            await p.sleep(wait);
+        }
+    }) as typeof fetch;
+}
+
+/** The account email from Google's ID token. It came straight from Google over TLS, so only the audience is checked. */
+function accountEmail(idToken: unknown, clientId: string): string | null {
+    try {
+        const payload = String(idToken).split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/');
+        const c = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(payload), (x) => x.charCodeAt(0)))) as { aud?: string; email?: string; email_verified?: boolean };
+        return c.aud === clientId && c.email_verified !== false && typeof c.email === 'string' ? c.email.toLowerCase().slice(0, 254) : null;
+    } catch {
+        return null;
+    }
+}
+
 async function tokenRequest(fetchFn: typeof fetch, body: Record<string, string>, now: Date): Promise<GoogleTokens> {
     const res = await fetchFn(TOKEN_URL, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body).toString() });
     const json = await res.json().catch(() => null) as Record<string, unknown> | null;
-    if (!res.ok || !json) throw classifyGoogle(res.status, json);
+    if (!res.ok || !json) throw classifyGoogle(res.status, json, retryAfterSeconds(res));
     if (typeof json.access_token !== 'string') throw new IntegrationError('invalid_response', 'Google did not return an access token.');
     return {
         accessToken: json.access_token,
         expiresAt: new Date(now.getTime() + (Number(json.expires_in) || 3600) * 1000).toISOString(),
         refreshToken: typeof json.refresh_token === 'string' ? json.refresh_token : null,
         scopes: typeof json.scope === 'string' ? json.scope.split(' ') : [],
+        accountEmail: json.id_token ? accountEmail(json.id_token, body.client_id ?? '') : null,
     };
 }
 
@@ -148,7 +246,7 @@ export async function googleApi<T>(fetchFn: typeof fetch, accessToken: string, u
         body: init.body ? JSON.stringify(init.body) : undefined,
     });
     const json = await res.json().catch(() => null);
-    if (!res.ok) throw classifyGoogle(res.status, json);
+    if (!res.ok) throw classifyGoogle(res.status, json, retryAfterSeconds(res));
     if (json === null) throw new IntegrationError('invalid_response', 'Google returned an empty response.');
     return json as T;
 }
